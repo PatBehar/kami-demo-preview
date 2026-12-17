@@ -28,6 +28,22 @@ jobs:
           cat site.tar.gz.part-* | tar -xzf - -C public-site
           test -f public-site/index.html
           sed -i 's|<title>.*</title>|<meta name="robots" content="noindex,nofollow" /><title>Kami Demo — Vista previa no oficial</title>|' public-site/index.html
+      - name: Apply seamless floating header
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("public-site/assets/style-DIzO0ql4.css")
+          css = p.read_text(encoding="utf-8")
+          old = ".site-header__veil{height:calc(var(--header-row-height) + var(--header-safe-top) + var(--header-safe-top));pointer-events:none;background:linear-gradient(#5b3d2b59 0%,#5b3d2b26 25%,#5b3d2b05 50%,#0000 65%);position:absolute;inset:0 0 auto}"
+          new = """.site-header__veil{height:100%;pointer-events:none;background:linear-gradient(to bottom,rgba(91,61,43,.30) 0px,rgba(91,61,43,.17) calc(var(--header-safe-top) * .55 + 4px),rgba(91,61,43,.055) calc(var(--header-safe-top) + 12px),rgba(91,61,43,.008) calc(var(--header-safe-top) + 29px),transparent calc(var(--header-safe-top) + 40px),transparent 100%);position:absolute;inset:0 0 auto;border:0;box-shadow:none}"""
+          if css.count(old) != 1:
+              raise SystemExit("Header veil source changed; refusing to patch")
+          css = css.replace(old, new, 1)
+          css += "\n/* KAMI: floating header; no fixed strip or edge. */\nhtml{background:var(--paper)}\nbody{background:transparent}\n.site-header{background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n.site-header__veil{border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n"
+          p.write_text(css, encoding="utf-8")
+          assert old not in css and new in css
+          print("Verified: fixed floating header, one safe-area, transparent lower half; all other demo assets unchanged.")
+          PY
       - uses: actions/upload-pages-artifact@v4
         with:
           path: public-site
