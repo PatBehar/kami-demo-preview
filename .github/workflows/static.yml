@@ -32,17 +32,47 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path("public-site/assets/style-DIzO0ql4.css")
           css = p.read_text(encoding="utf-8")
           old = ".site-header__veil{height:calc(var(--header-row-height) + var(--header-safe-top) + var(--header-safe-top));pointer-events:none;background:linear-gradient(#5b3d2b59 0%,#5b3d2b26 25%,#5b3d2b05 50%,#0000 65%);position:absolute;inset:0 0 auto}"
-          new = """.site-header__veil{height:100%;pointer-events:none;background:linear-gradient(to bottom,rgba(91,61,43,.30) 0px,rgba(91,61,43,.17) calc(var(--header-safe-top) * .55 + 4px),rgba(91,61,43,.055) calc(var(--header-safe-top) + 12px),rgba(91,61,43,.008) calc(var(--header-safe-top) + 29px),transparent calc(var(--header-safe-top) + 40px),transparent 100%);position:absolute;inset:0 0 auto;border:0;box-shadow:none}"""
+          new = """.site-header__veil{height:100%;pointer-events:none;background:linear-gradient(to bottom,rgba(91,61,43,.16) 0px,rgba(91,61,43,.10) calc(var(--header-safe-top) * .55 + 4px),rgba(91,61,43,.035) calc(var(--header-safe-top) + 12px),rgba(91,61,43,.006) calc(var(--header-safe-top) + 29px),transparent calc(var(--header-safe-top) + 40px),transparent 100%);position:absolute;inset:0 0 auto;border:0;box-shadow:none}"""
           if css.count(old) != 1:
               raise SystemExit("Header veil source changed; refusing to patch")
           css = css.replace(old, new, 1)
-          css += "\n/* KAMI: floating header; no fixed strip or edge. */\nhtml{background:var(--paper)}\nbody{background:transparent}\n.site-header{background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n.site-header__veil{border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n"
+          css += "\n/* KAMI: seamless mobile safe area; promotion and content untouched. */\nhtml{background:var(--paper)}\nbody{background:transparent}\n.site-header{top:0;background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n.site-header__veil{border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n"
           p.write_text(css, encoding="utf-8")
+          h = Path("public-site/index.html")
+          html = h.read_text(encoding="utf-8")
+          viewport = re.compile(r'<meta\b(?=[^>]*\bname\s*=\s*["\']viewport["\'])[^>]*>', re.I)
+          match = viewport.search(html)
+          if not match:
+              raise SystemExit("Missing viewport meta; refusing to publish")
+          tag = match.group()
+          if re.search(r'viewport-fit\s*=', tag, re.I):
+              tag = re.sub(r'viewport-fit\s*=\s*[\w-]+', 'viewport-fit=cover', tag, flags=re.I)
+          else:
+              tag, n = re.subn(r'(\bcontent\s*=\s*)(["\'])(.*?)\2', lambda m: m.group(1) + m.group(2) + m.group(3).rstrip() + ', viewport-fit=cover' + m.group(2), tag, count=1, flags=re.I)
+              assert n == 1
+          html = html[:match.start()] + tag + html[match.end():]
+          # Use the same warm paper family for Safari's browser-controlled top area.
+          # Resolve the existing paper token when it is a literal color.
+          paper = re.search(r'--paper\s*:\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})(?=\s*[;}])', css)
+          base = paper.group(1) if paper else '#f5f0e7'
+          if len(base) == 4:
+              base = '#' + ''.join(ch * 2 for ch in base[1:])
+          rgb = tuple(int(base[i:i+2], 16) for i in (1, 3, 5))
+          tint = '#' + ''.join(f'{round(c * .84 + t * .16):02x}' for c, t in zip(rgb, (91, 61, 43)))
+          theme = re.compile(r'<meta\b(?=[^>]*\bname\s*=\s*["\']theme-color["\'])[^>]*>', re.I)
+          theme_tag = f'<meta name="theme-color" content="{tint}">'
+          html = theme.sub('', html)
+          html, n = re.subn(r'</head\s*>', lambda m: theme_tag + '\n' + m.group(), html, count=1, flags=re.I)
+          assert n == 1 and 'viewport-fit=cover' in html
+          # Change the stylesheet URL so mobile browsers cannot reuse the old veil.
+          html = html.replace('style-DIzO0ql4.css"', 'style-DIzO0ql4.css?v=seamless-2"')
+          h.write_text(html, encoding="utf-8")
           assert old not in css and new in css
-          print("Verified: fixed floating header, one safe-area, transparent lower half; all other demo assets unchanged.")
+          print(f"Verified source patch: viewport-fit=cover; warm browser tint {tint}; lighter seamless veil. Promotion unchanged.")
           PY
       - uses: actions/upload-pages-artifact@v4
         with:
